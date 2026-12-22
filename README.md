@@ -21,18 +21,18 @@ apk add curl ca-certificates
 
 ### 从 GitHub 一键更新
 
-以下示例假设脚本位于公开仓库的 `main` 分支根目录。请将 `OWNER/REPO` 替换为实际的 GitHub 用户名和仓库名。命令会以管理员权限执行下载的代码，请先确认仓库可信。
+命令会以管理员权限执行下载的代码，请先确认仓库可信。
 
 **Linux / Alpine Linux（root）**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/komari-update.sh -o komari-update.sh && sh komari-update.sh
+curl -fsSL https://raw.githubusercontent.com/f1amelove/komari-update/main/komari-update.sh -o komari-update.sh && sh komari-update.sh
 ```
 
 **macOS / 使用 sudo 的 Linux 用户**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/OWNER/REPO/main/komari-update.sh -o komari-update.sh && sudo sh komari-update.sh
+curl -fsSL https://raw.githubusercontent.com/f1amelove/komari-update/main/komari-update.sh -o komari-update.sh && sudo sh komari-update.sh
 ```
 
 以上命令会覆盖当前目录的同名脚本。后续可直接使用本地脚本检查、更新或回退。
