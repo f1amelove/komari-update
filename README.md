@@ -13,7 +13,7 @@ sudo sh komari-update.sh --check
 sudo sh komari-update.sh
 ```
 
-首次运行前请确认 Agent 正在运行、安装目录有空间容纳一份新程序，且设备能访问 GitHub Releases。Alpine 无需安装 Bash，若缺少 curl 或证书，请先以 root 执行以下命令。
+首次运行前请确认 Agent 正在运行、安装目录有空间容纳一份新程序。Alpine 无需安装 Bash，若缺少 curl 或证书，请先以 root 执行以下命令。
 
 ```sh
 apk add curl ca-certificates
@@ -21,21 +21,27 @@ apk add curl ca-certificates
 
 ### 从 GitHub 一键更新
 
-命令会以管理员权限执行下载的代码，请先确认仓库可信。
+命令优先从 GitHub Raw 下载脚本，失败时自动改用 GitHub 官方 API。命令会以管理员权限执行下载的代码，请先确认仓库可信。
 
 **Linux / Alpine Linux（root）**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/f1amelove/komari-update/main/komari-update.sh -o komari-update.sh && sh komari-update.sh
+(curl -q -fsSL --proto '=https' --connect-timeout 5 --max-time 15 https://raw.githubusercontent.com/f1amelove/komari-update/main/komari-update.sh -o komari-update.sh || curl -q -fsSL --proto '=https' --connect-timeout 8 --max-time 25 -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/f1amelove/komari-update/contents/komari-update.sh?ref=main' -o komari-update.sh) && sh -n komari-update.sh && sh komari-update.sh
 ```
 
 **macOS / 使用 sudo 的 Linux 用户**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/f1amelove/komari-update/main/komari-update.sh -o komari-update.sh && sudo sh komari-update.sh
+(curl -q -fsSL --proto '=https' --connect-timeout 5 --max-time 15 https://raw.githubusercontent.com/f1amelove/komari-update/main/komari-update.sh -o komari-update.sh || curl -q -fsSL --proto '=https' --connect-timeout 8 --max-time 25 -H 'Accept: application/vnd.github.raw+json' 'https://api.github.com/repos/f1amelove/komari-update/contents/komari-update.sh?ref=main' -o komari-update.sh) && sh -n komari-update.sh && sudo sh komari-update.sh
 ```
 
 以上命令会覆盖当前目录的同名脚本。后续可直接使用本地脚本检查、更新或回退。
+
+### 自动切换下载源
+
+更新和 `--check` 都先直连 GitHub Releases，连接超时为 8 秒，单次下载最多 45 秒。下载失败或文件为空时，脚本会从 GitHub 官方 API 获取对应平台的版本链接与 SHA-256，再依次尝试 `gh-proxy.com` 和 `ghproxy.net`，每个镜像最多等待 120 秒。
+
+镜像文件必须通过官方 SHA-256 校验才会使用。校验失败会尝试下一个镜像。如果官方 API 无法访问、触发限流、缺少摘要或所有镜像均失败，脚本会停止并保留原程序。镜像校验需要 `sha256sum` 或 `shasum`。回退无需联网。
 
 ## 适用环境
 
@@ -59,7 +65,7 @@ curl -fsSL https://raw.githubusercontent.com/f1amelove/komari-update/main/komari
 | `sudo sh komari-update.sh --rollback` | 使用本地备份切换版本并重启，无需下载 |
 
 > **版本判断**  
-> 脚本按字节比较当前程序与 [官方最新稳定版](https://github.com/komari-monitor/komari-agent/releases/latest)，不会比较版本号大小。使用预发布版或自编译版本时，执行更新可能切换到较早的稳定版。脚本通过 HTTPS 下载并在替换前运行新版的 `--help`，未独立校验发布签名或摘要。
+> 脚本按字节比较当前程序与 [官方最新稳定版](https://github.com/komari-monitor/komari-agent/releases/latest)，不会比较版本号大小。使用预发布版或自编译版本时，执行更新可能切换到较早的稳定版。官方直连使用 HTTPS，只有镜像下载会额外核对 SHA-256。替换前会运行新版的 `--help`。
 
 ## 验证更新
 

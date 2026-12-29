@@ -72,7 +72,7 @@ fi
 mkdir "$lock" || fail "已有更新任务或目录不可写：$lock"
 new=$lock/new
 cleanup() {
-  rm -f "$new" "$lock/old"
+  rm -f "$new" "$lock/old" "$lock/release.json"
   rmdir "$lock" 2>/dev/null || :
 }
 trap cleanup EXIT
@@ -82,10 +82,59 @@ if [ "$mode" = --rollback ]; then
   [ -f "$bak" ] && [ -x "$bak" ] || fail '未找到上一个版本。'
   ln "$bak" "$new"
 else
-  url=https://github.com/komari-monitor/komari-agent/releases/latest/download/komari-agent-$os-$arch
+  asset=komari-agent-$os-$arch
+  base=https://github.com/komari-monitor/komari-agent/releases
+  fetch() {
+    curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 8 \
+      --max-time "$1" -o "$2" "$3"
+  }
+  download_mirror() {
+    echo '直连下载失败，正在向 GitHub 查询官方 SHA-256…' >&2
+    fetch 20 "$lock/release.json" https://api.github.com/repos/komari-monitor/komari-agent/releases/latest ||
+      fail '无法获取官方发布信息，已停止镜像下载。'
+    # Match the digest and versioned URL in the same asset, even in compact JSON.
+    metadata=$(awk -F '"' -v asset="$asset" -v prefix="$base/download/" '
+      BEGIN { RS="}" }
+      {
+        hash=url=""
+        for (i=2; i+2<=NF; i+=2) {
+          if ($(i+1) !~ /^[[:space:]]*:[[:space:]]*$/) continue
+          if ($i=="digest") hash=$(i+2)
+          if ($i=="browser_download_url") url=$(i+2)
+        }
+        if (index(url,prefix)==1 && split(substr(url,length(prefix)+1),p,"/")==2 &&
+            p[1] ~ /^[a-zA-Z0-9._-]+$/ && p[2]==asset &&
+            hash ~ /^sha256:[0-9a-f]+$/ && length(hash)==71) {
+          print substr(hash,8), url
+          exit
+        }
+      }' "$lock/release.json")
+    [ -n "$metadata" ] || fail '未找到对应平台的官方 SHA-256，已停止镜像下载。'
+    expected=${metadata%% *}
+    pinned=${metadata#* }
+    if command -v sha256sum >/dev/null; then
+      checksum() { sha256sum "$new"; }
+    elif command -v shasum >/dev/null; then
+      checksum() { shasum -a 256 "$new"; }
+    else fail '镜像校验需要 sha256sum 或 shasum。'; fi
+    for mirror in https://gh-proxy.com https://ghproxy.net; do
+      echo "正在尝试 $mirror …" >&2
+      rm -f "$new"
+      if fetch 120 "$new" "$mirror/$pinned" && [ -s "$new" ]; then
+        actual=$(checksum) || fail '计算 SHA-256 失败。'
+        if [ "${actual%% *}" = "$expected" ]; then
+          echo '官方 SHA-256 校验通过。'
+          return 0
+        fi
+        echo '镜像文件 SHA-256 不匹配，已拒绝。' >&2
+      fi
+    done
+    fail '所有下载源均失败，原程序未修改。'
+  }
   echo '正在从官方 GitHub 下载最新稳定版…'
-  curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 15 --max-time 180 -o "$new" "$url" || fail '下载失败，原程序未修改。'
-  [ -s "$new" ] || fail '下载内容为空。'
+  if ! fetch 45 "$new" "$base/latest/download/$asset" || [ ! -s "$new" ]; then
+    download_mirror
+  fi
   if cmp -s "$new" "$bin"; then echo '与最新稳定版一致，无需更新。'; exit 0; fi
   if [ "$mode" = --check ]; then echo '当前文件与最新稳定版不同。未修改服务。'; exit 0; fi
   chmod 700 "$new"
